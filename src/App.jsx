@@ -1,8 +1,10 @@
-import { useState, useEffect } from "react";
-import "@/App.css";
+import "./App.css";
 import { BrowserRouter, Routes, Route, useNavigate } from "react-router-dom";
 import axios from "axios";
+import { useState, useEffect, useRef } from "react";
+
 import { Html5QrcodeScanner } from "html5-qrcode";
+
 import { Toaster, toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -468,13 +470,40 @@ const HostLoginPage = () => {
   );
 };
 
+/* ===================== QR Scanner Component ===================== */
+const QRScanner = ({ onScanSuccess }) => {
+  const scannerRef = useRef(null);
+
+  useEffect(() => {
+    if (!scannerRef.current) return; // div not yet rendered
+
+    const html5QrcodeScanner = new Html5QrcodeScanner(
+      scannerRef.current.id,
+      { fps: 10, qrbox: 250 },
+      false
+    );
+
+    html5QrcodeScanner.render(onScanSuccess, (err) => {
+      // ignore scan errors
+      console.log("QR Scan Error:", err);
+    });
+
+    return () => {
+      html5QrcodeScanner.clear().catch(() => {});
+    };
+  }, [scannerRef, onScanSuccess]);
+
+  return <div id="qr-reader" ref={scannerRef} style={{ width: "500px" }} />;
+};
+
+/* ===================== Host Panel ===================== */
 const HostPanel = () => {
   const navigate = useNavigate();
   const [scannedData, setScannedData] = useState(null);
   const [participants, setParticipants] = useState([]);
-  const [scanner, setScanner] = useState(null);
   const [activeTab, setActiveTab] = useState("scan");
 
+  // Redirect if not logged in
   useEffect(() => {
     const token = localStorage.getItem("hostToken");
     if (!token) {
@@ -483,59 +512,6 @@ const HostPanel = () => {
     }
     fetchParticipants();
   }, []);
-
-  useEffect(() => {
-    if (activeTab === "scan") {
-      // delay initialization slightly so div exists
-      setTimeout(() => {
-        const qrElement = document.getElementById("qr-reader");
-        if (qrElement) {
-          if (scanner) {
-            scanner.clear().catch(() => {});
-          }
-          initScanner();
-        }
-      }, 300);
-    }
-
-    return () => {
-      if (scanner) {
-        scanner.clear().catch(() => {});
-      }
-    };
-  }, [activeTab]);
-
-  const initScanner = () => {
-    try {
-      const html5QrcodeScanner = new Html5QrcodeScanner(
-        "qr-reader",
-        { fps: 10, qrbox: 250 },
-        false
-      );
-
-      html5QrcodeScanner.render(onScanSuccess, onScanError);
-      setScanner(html5QrcodeScanner);
-    } catch (err) {
-      console.error("Scanner init failed:", err);
-    }
-  };
-
-  const onScanSuccess = async (decodedText) => {
-    try {
-      const response = await axios.post(`${API}/verify`, {
-        qr_data: decodedText,
-      });
-      setScannedData(response.data);
-      toast.success(`Verified: ${response.data.name}`);
-      fetchParticipants();
-    } catch (error) {
-      toast.error("Invalid QR code");
-    }
-  };
-
-  const onScanError = () => {
-    // ignore errors silently
-  };
 
   const fetchParticipants = async () => {
     try {
@@ -552,126 +528,79 @@ const HostPanel = () => {
     navigate("/host-login");
   };
 
+  const onScanSuccess = async (decodedText) => {
+    try {
+      const response = await axios.post(`${API}/verify`, {
+        qr_data: decodedText,
+      });
+      setScannedData(response.data);
+      toast.success(`Verified: ${response.data.name}`);
+      fetchParticipants();
+    } catch (error) {
+      toast.error("Invalid QR code");
+    }
+  };
+
   return (
-    <div className="host-panel" data-testid="host-panel">
-      <div className="panel-header" data-testid="panel-header">
-        <h1 data-testid="panel-title">Host Verification Panel</h1>
-        <Button
-          onClick={handleLogout}
-          variant="outline"
-          data-testid="logout-btn"
-        >
+    <div className="host-panel">
+      <div className="panel-header">
+        <h1>Host Verification Panel</h1>
+        <Button variant="outline" onClick={handleLogout}>
           Logout
         </Button>
       </div>
 
-      <Tabs
-        value={activeTab}
-        onValueChange={setActiveTab}
-        className="panel-tabs"
-        data-testid="panel-tabs"
-      >
-        <TabsList data-testid="tabs-list">
-          <TabsTrigger value="scan" data-testid="tab-scan">
-            QR Scanner
-          </TabsTrigger>
-          <TabsTrigger value="list" data-testid="tab-list">
-            Participants
-          </TabsTrigger>
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList>
+          <TabsTrigger value="scan">QR Scanner</TabsTrigger>
+          <TabsTrigger value="list">Participants</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="scan" data-testid="scan-tab-content">
-          <div className="scanner-section">
-            <Card className="scanner-card" data-testid="scanner-card">
-              <CardHeader>
-                <CardTitle data-testid="scanner-title">Scan QR Code</CardTitle>
-                <CardDescription data-testid="scanner-subtitle">
-                  Point camera at participant's QR code
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {/* ✅ Scanner div must exist before init */}
-                <div
-                  id="qr-reader"
-                  style={{ width: "300px" }}
-                  data-testid="qr-reader"
-                ></div>
-
-                {scannedData && (
-                  <div className="scanned-result" data-testid="scanned-result">
-                    <h3 data-testid="result-title">Verification Result</h3>
-                    <div className="result-details">
-                      <p data-testid="result-name">
-                        <strong>Name:</strong> {scannedData.name}
-                      </p>
-                      <p data-testid="result-email">
-                        <strong>Email:</strong> {scannedData.email}
-                      </p>
-                      <p data-testid="result-phone">
-                        <strong>Phone:</strong> {scannedData.phone}
-                      </p>
-                      <p data-testid="result-college">
-                        <strong>College:</strong> {scannedData.college}
-                      </p>
-                      <p data-testid="result-status">
-                        <strong>Status:</strong>
-                        <span
-                          className="verified-badge"
-                          data-testid="verified-badge"
-                        >
-                          ✓ Verified
-                        </span>
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="list" data-testid="list-tab-content">
-          <Card className="participants-card" data-testid="participants-card">
+        {/* Scanner Tab */}
+        <TabsContent value="scan">
+          <Card className="scanner-card">
             <CardHeader>
-              <CardTitle data-testid="participants-title">
-                All Participants ({participants.length})
-              </CardTitle>
+              <CardTitle>Scan QR Code</CardTitle>
+              <CardDescription>
+                Point camera at participant's QR code
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              <div
-                className="participants-list"
-                data-testid="participants-list"
-              >
+              {activeTab === "scan" && (
+                <QRScanner onScanSuccess={onScanSuccess} />
+              )}
+              {scannedData && (
+                <div className="scanned-result">
+                  <h3>Verification Result</h3>
+                  <p>Name: {scannedData.name}</p>
+                  <p>Email: {scannedData.email}</p>
+                  <p>Phone: {scannedData.phone}</p>
+                  <p>College: {scannedData.college}</p>
+                  <p>Status: ✓ Verified</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Participants List Tab */}
+        <TabsContent value="list">
+          <Card className="participants-card">
+            <CardHeader>
+              <CardTitle>All Participants ({participants.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="participants-list">
                 {participants.map((p) => (
-                  <div
-                    key={p.id}
-                    className="participant-item"
-                    data-testid={`participant-${p.id}`}
-                  >
-                    <div className="participant-info">
-                      <h4 data-testid={`name-${p.id}`}>{p.name}</h4>
-                      <p data-testid={`email-${p.id}`}>{p.email}</p>
-                      <p data-testid={`college-${p.id}`}>
+                  <div key={p.id} className="participant-item">
+                    <div>
+                      <h4>{p.name}</h4>
+                      <p>{p.email}</p>
+                      <p>
                         {p.college} - {p.year}
                       </p>
                     </div>
-                    <div className="participant-status">
-                      {p.verified ? (
-                        <span
-                          className="status-verified"
-                          data-testid={`status-verified-${p.id}`}
-                        >
-                          ✓ Verified
-                        </span>
-                      ) : (
-                        <span
-                          className="status-pending"
-                          data-testid={`status-pending-${p.id}`}
-                        >
-                          Pending
-                        </span>
-                      )}
-                    </div>
+                    <div>{p.verified ? "✓ Verified" : "Pending"}</div>
                   </div>
                 ))}
               </div>
